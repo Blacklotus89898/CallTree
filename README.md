@@ -85,3 +85,7 @@ jobs:
 ```
 
 Inputs: `path` (default `.`), `out` (default `docs/calltree`), `args` (extra flags), `commit`, `summary`.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
