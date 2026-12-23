@@ -7,6 +7,8 @@ from ..model import MODULE, CallSite, Definition, FileFacts, Import, def_id
 from . import parse, text
 
 FUNC_VALUES = {"arrow_function", "function_expression", "function", "generator_function"}
+WRAPPERS = {"memo", "forwardRef", "React.memo", "React.forwardRef", "observer"}
+LAZY = {"dynamic", "lazy", "React.lazy", "loadable"}
 JSX_TAGS = {"jsx_opening_element", "jsx_self_closing_element"}
 
 
@@ -20,6 +22,23 @@ def _bases(node: ts.Node) -> list[str]:
             ext = next((c for c in ch.named_children if c.type == "extends_clause"), ch)
             return [text(c) for c in ext.named_children if c.type in ("identifier", "member_expression")][:1]
     return []
+
+
+def _first_arg(call: ts.Node) -> ts.Node | None:
+    args = call.child_by_field_name("arguments")
+    return args.named_children[0] if args is not None and args.named_children else None
+
+
+def _lazy_import(node: ts.Node) -> str | None:
+    """Module spec of the first import("x") inside node."""
+    stack = [node]
+    while stack:
+        n = stack.pop()
+        if n.type == "call_expression" and (f := n.child_by_field_name("function")) is not None and f.type == "import":
+            arg = _first_arg(n)
+            return _strip_quotes(text(arg)) if arg is not None and arg.type in ("string", "template_string") else None
+        stack.extend(reversed(n.named_children))
+    return None
 
 
 def extract_ecmascript(path: str, lang: str, source: bytes) -> FileFacts:
@@ -69,6 +88,17 @@ def extract_ecmascript(path: str, lang: str, source: bytes) -> FileFacts:
                 did = add_def(name, cls, node, prefix)
                 in_def(value, did, f"{prefix}{name}.")
                 return
+            if value is not None and value.type == "call_expression":
+                callee = text(value.child_by_field_name("function"))
+                arg = _first_arg(value)
+                name = text(node.child_by_field_name("name"))
+                if callee in WRAPPERS and arg is not None and arg.type in FUNC_VALUES:  # memo(() => ...)
+                    did = add_def(name, cls, node, prefix)
+                    in_def(arg, did, f"{prefix}{name}.")
+                    return
+                if callee in LAZY and arg is not None and (mod := _lazy_import(arg)):  # dynamic(() => import("x"))
+                    facts.imports.append(Import(path, name, mod, "default"))
+                    return
         if t == "export_statement" and node.child_by_field_name("source") is not None:
             mod = _strip_quotes(text(node.child_by_field_name("source")))
             clause = next((c for c in node.named_children if c.type == "export_clause"), None)

@@ -14,6 +14,7 @@ TS_EXTS = ("", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", "/index.ts", "/inde
 RANK = {"resolved": 0, "guessed": 1, "ambiguous": 2, "unresolved": 3, "external": 4}
 MAX_AMBIGUOUS = 3
 MAX_HOPS = 4
+TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|spec|testdata)/|(^|/)test_[^/]*\.py$|_test\.(py|go)$|\.(test|spec)\.[jt]sx?$")
 FAMILY = {"python": "python", "go": "go", "typescript": "es", "tsx": "es", "javascript": "es"}
 
 
@@ -200,9 +201,12 @@ class Resolver:
         return "none", None
 
     def find_method(self, file: str, cls: str, name: str, depth: int = 0) -> Definition | None:
-        m = self.methods.get((file, cls), {}).get(name)
-        if m is not None or depth >= MAX_HOPS:
-            return m
+        for f in self._same_package(file):  # Go: methods may live in any file of the package
+            m = self.methods.get((f, cls), {}).get(name)
+            if m is not None:
+                return m
+        if depth >= MAX_HOPS:
+            return None
         for base in self.files[file].bases.get(cls, []):
             kind, val = self.find_symbol(file, base.split(".")[-1])
             if kind == "class":
@@ -210,6 +214,19 @@ class Resolver:
                 found = self.find_method(bfile, bcls, name, depth + 1)
                 if found is not None:
                     return found
+        return None
+
+    def find_nested(self, caller_id: str, name: str) -> Definition | None:
+        """A function defined inside the caller or one of its enclosing functions."""
+        path, _, qual = caller_id.partition("::")
+        caller = self.defs.get(caller_id)
+        parts = qual.split(".")
+        for i in range(len(parts), 0, -1):
+            if caller is not None and caller.cls and i == 1:
+                break  # do not treat sibling methods as nested functions
+            d = self.defs.get(f"{path}::{'.'.join(parts[:i])}.{name}")
+            if d is not None and d.cls is None:
+                return d
         return None
 
     def constructor(self, class_ref: str) -> Definition | None:
@@ -233,6 +250,9 @@ class Resolver:
                 return [Edge(src, m.id, "resolved")]
             return self.by_name_edges(src, call.name)
         if kind == "plain":
+            nested = self.find_nested(src, call.name)
+            if nested is not None:
+                return [Edge(src, nested.id, "resolved")]
             k, val = self.find_symbol(file, call.name)
             if k == "def":
                 return [Edge(src, val.id, "resolved")]
@@ -306,7 +326,10 @@ class Resolver:
 
     def by_name_edges(self, src: str, name: str) -> list[Edge]:
         fam = FAMILY.get(self.files[src.split("::", 1)[0]].lang) if src.split("::", 1)[0] in self.files else None
-        cands = [d for d in self.by_name.get(name, []) if d.id != src and FAMILY.get(d.lang) == fam]
+        # obj.name() can only reach a method: plain and nested functions are never candidates
+        cands = [d for d in self.by_name.get(name, []) if d.cls and d.id != src and FAMILY.get(d.lang) == fam]
+        if not TEST_PATH.search(src.split("::", 1)[0]):
+            cands = [d for d in cands if not TEST_PATH.search(d.file)]  # app code never calls test fakes
         if not cands:
             return []  # library method on an unknown object
         if len(cands) == 1:

@@ -50,6 +50,9 @@ def main(argv: list[str] | None = None) -> int:
     entries, warnings = find_entries(graph, repo, args.entry)
     for w in warnings:
         print(f"warning: {w}", file=sys.stderr)
+    if args.entry and not entries:
+        print("calltree: none of the --entry points were found", file=sys.stderr)
+        return 1
     subs = [walk(graph, e, args.depth, args.max_nodes, args.show_external) for e in entries]
     paths = write_outputs(subs, graph, args.out, args.group, args.json)
 

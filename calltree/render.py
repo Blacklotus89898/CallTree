@@ -63,15 +63,36 @@ def slug(entry: str) -> str:
     return re.sub(r"[^A-Za-z0-9]+", "_", entry).strip("_")
 
 
+MANIFEST = ".calltree-manifest"
+
+
+def _anchor(heading: str) -> str:
+    """GitHub-style anchor for a Markdown heading."""
+    return re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-")
+
+
 def write_outputs(subs: list[SubGraph], graph: Graph, out: Path, group: Literal["file", "dir"],
                   as_json: bool) -> list[Path]:
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
+    manifest = out / MANIFEST
+    if manifest.is_file():  # remove only files an earlier run wrote
+        for name in manifest.read_text(encoding="utf-8").splitlines():
+            if name and "/" not in name and "\\" not in name and (out / name).is_file():
+                (out / name).unlink()
     written = []
+    used: set[str] = set()
     md = ["# Call tree", "", "Edges: solid = resolved, `?` = guessed by name, `??` = ambiguous, grey = unresolved or library.", ""]
+    md += ["| Entry point | Functions | Cut off |", "|---|---:|---:|"]
+    md += [f"| [`{sub.entry}`](#{_anchor(sub.entry)}) | {len(sub.nodes)} | {sum(sub.truncated.values())} |" for sub in subs]
+    md.append("")
     for sub in subs:
         text = to_mermaid(sub, graph, group)
-        p = out / f"{slug(sub.entry)}.mmd"
+        name, n = slug(sub.entry), 2
+        while name in used:
+            name, n = f"{slug(sub.entry)}_{n}", n + 1
+        used.add(name)
+        p = out / f"{name}.mmd"
         p.write_text(text, encoding="utf-8")
         written.append(p)
         md += [f"## `{sub.entry}`", "", f"{len(sub.nodes)} functions, {len(sub.edges)} calls"
@@ -85,4 +106,5 @@ def write_outputs(subs: list[SubGraph], graph: Graph, out: Path, group: Literal[
         p.write_text(json.dumps({"defs": [asdict(d) for d in graph.defs.values()],
                                  "edges": [asdict(e) for e in graph.edges]}, indent=1), encoding="utf-8")
         written.append(p)
+    manifest.write_text("\n".join(w.name for w in written) + "\n", encoding="utf-8")
     return written

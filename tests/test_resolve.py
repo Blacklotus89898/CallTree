@@ -49,7 +49,7 @@ def _render_repo(n_defs):
     facts = []
     for i in range(n_defs):
         p = f"m{i}.py"
-        facts.append(FileFacts(p, "python", defs=[Definition(f"{p}::render", "render", None, p, 1, "python")]))
+        facts.append(FileFacts(p, "python", defs=[Definition(f"{p}::V.render", "render", "V", p, 1, "python")]))
     caller = FileFacts("c.py", "python", defs=[Definition("c.py::go", "go", None, "c.py", 1, "python")],
                        calls=[CallSite("c.py::go", "render", "x", "member", 2)])
     return facts + [caller]
@@ -59,7 +59,7 @@ def test_name_fanout_capped(tmp_path):
     g5 = build_graph(_render_repo(5), tmp_path)
     assert edges(g5) == {("c.py::go", "?::render"): "unresolved"}
     g2 = build_graph(_render_repo(2), tmp_path)
-    assert edges(g2) == {("c.py::go", "m0.py::render"): "ambiguous", ("c.py::go", "m1.py::render"): "ambiguous"}
+    assert edges(g2) == {("c.py::go", "m0.py::V.render"): "ambiguous", ("c.py::go", "m1.py::V.render"): "ambiguous"}
 
 
 def test_plain_prefers_local(tmp_path):

@@ -11,7 +11,7 @@ uv tool install .          # or: uv run calltree ...
 calltree ~/dev/some-repo   # writes ./calltree-out/
 ```
 
-Output: one `<entry>.mmd` per entry point and `CALLTREE.md` with all diagrams (renders on GitHub). `--json` adds `graph.json` with every definition and edge.
+Output: one `<entry>.mmd` per entry point and `CALLTREE.md`: an index table of entry points, then every diagram (renders on GitHub). Re-running into the same `--out` removes only files the previous run wrote (listed in `.calltree-manifest`). `--json` adds `graph.json` with every definition and edge.
 
 ```
 calltree <repo> [--entry FILE:FUNC]... [--depth 6] [--max-nodes 80]
@@ -33,8 +33,8 @@ calltree <repo> [--entry FILE:FUNC]... [--depth 6] [--max-nodes 80]
 | Edge | Meaning |
 |------|---------|
 | `-->` | resolved through scope, imports, `self`/`this`, base classes, Go packages |
-| `-.->` `?` | guessed: `obj.f()` with unknown `obj`, only one function named `f` in the repo |
-| `-.->` `??` | ambiguous: 2–3 functions named `f`, an edge to each |
+| `-.->` `?` | guessed: `obj.f()` with unknown `obj`, only one method named `f` in the repo (same language; app code never matches test files) |
+| `-.->` `??` | ambiguous: 2–3 methods named `f`, an edge to each |
 | grey `? f` | unresolved: more than 3 candidates |
 | grey `ext: pkg` | library call (hidden unless `--show-external`) |
 | grey `+N more` | callees cut off by `--depth` / `--max-nodes` |
@@ -43,14 +43,16 @@ Each function appears once; recursion and cycles are edges back.
 
 ## Limits
 
-Resolution is by name and imports, not types. Calls on objects whose type is unknown are guessed by method name, so a DOM `el.remove()` can match a repo method called `remove` (shown as `??`, not as certain). Calls to names not defined or imported in the repo (builtins, globals) are dropped.
+Resolution is by name and imports, not types. Calls on objects whose type is unknown are guessed by method name, so a library object's `db.Delete()` can match a repo method called `Delete` (shown as `?`, not as certain). Call chains (`a.b().c()`) are not guessed. Calls to names not defined or imported in the repo (builtins, globals) are dropped.
+
+Also understood: functions nested inside a function or component (`const onClick = () => …`), React `memo` / `forwardRef` wrappers, and `dynamic(() => import("./X"))` / `lazy(...)` components.
 
 ## Validation (2026-12-23)
 
 | Repo | Files | Functions | Edges (resolved / guessed / ambiguous / unresolved / external) | Entries | Time |
 |------|------:|----------:|------|--------:|-----:|
-| Martlet-metro (TSX, Next.js) | 440 | 1471 | 2231 / 313 / 124 / 142 / 568 | 50 | ~2 s |
-| MTL-Events (Python + JS) | 47 | 309 | 404 / 34 / 66 / 45 / 143 | 8 | <1 s |
-| MediaFlux-API (Go) | 62 | 197 | 327 / 27 / 0 / 0 / 250 | 1 | ~1 s |
+| Martlet-metro (TSX, Next.js) | 440 | 1471 | 2461 / 27 / 0 / 0 / 564 | 50 | ~2 s |
+| MTL-Events (Python + JS) | 47 | 309 | 413 / 25 / 5 / 0 / 144 | 8 | <1 s |
+| MediaFlux-API (Go) | 62 | 197 | 327 / 23 / 0 / 0 / 254 | 1 | ~1 s |
 
 10 sampled edges per repo checked by hand against the source: 28/30 right; the 2 wrong ones were both marked ambiguous (DOM `.remove()`, `requests` `raise_for_status` matched test fakes). Found and fixed during validation: `tsconfig.json` globs like `"@/*"` / `"**/*.ts"` were read as comments, which hid every `@/` import.

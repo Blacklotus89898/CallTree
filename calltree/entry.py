@@ -89,13 +89,28 @@ def _fallback(graph: Graph) -> list[str]:
     return roots[:FALLBACK_COUNT]
 
 
+def parse_entry(spec: str, repo: Path) -> tuple[str, str]:
+    """FILE[:FUNC] -> (repo-relative posix path, func or ""). Handles ./x, absolute and C:/ paths."""
+    s = spec.replace("\\", "/")
+    m = re.match(r"^(.*?)(?::([\w$.]+))?$", s)
+    path, func = (m.group(1), m.group(2) or "") if m else (s, "")
+    if re.match(r"^[A-Za-z]:/|^/", path):
+        try:
+            path = Path(path).resolve().relative_to(Path(repo).resolve()).as_posix()
+        except ValueError:
+            pass
+    while path.startswith("./"):
+        path = path[2:]
+    return path, func
+
+
 def find_entries(graph: Graph, repo: Path, explicit: list[str]) -> tuple[list[str], list[str]]:
     """Entry ids and warnings. Explicit FILE:FUNC entries replace auto-detection."""
     warnings: list[str] = []
     if explicit:
         found = []
         for spec in explicit:
-            path, _, func = spec.replace("\\", "/").partition(":")
+            path, func = parse_entry(spec, Path(repo))
             did = def_id(path, func) if func else _module(path)
             if did in graph.defs or (not func and path in graph.files):
                 found.append(did)
