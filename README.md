@@ -70,7 +70,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
-concurrency: {group: calltree-${{ github.ref }}, cancel-in-progress: true}
+concurrency:
+  group: calltree-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   calltree:
     runs-on: ubuntu-latest
