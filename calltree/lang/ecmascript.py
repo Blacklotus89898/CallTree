@@ -119,7 +119,11 @@ def extract_ecmascript(path: str, lang: str, source: bytes) -> FileFacts:
                 return
         if t == "call_expression":
             fn = node.child_by_field_name("function")
-            if fn is not None and fn.type == "identifier":
+            if fn is not None and fn.type == "import":  # import("./x"): loads and runs that module
+                arg = _first_arg(node)
+                if arg is not None and arg.type == "string":
+                    facts.calls.append(CallSite(caller, _strip_quotes(text(arg)), None, "import", line))
+            elif fn is not None and fn.type == "identifier":
                 facts.calls.append(CallSite(caller, text(fn), None, "plain", line))
             elif fn is not None and fn.type == "member_expression":
                 obj, prop = fn.child_by_field_name("object"), text(fn.child_by_field_name("property"))
