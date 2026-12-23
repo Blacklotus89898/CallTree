@@ -29,9 +29,9 @@ def _external_package(spec: str, lang: str) -> str:
 def _load_json_lenient(path: Path) -> dict:
     try:
         raw = path.read_text(encoding="utf-8", errors="replace")
-        raw = re.sub(r"^\s*//.*$", "", raw, flags=re.M)
-        raw = re.sub(r"/\*.*?\*/", "", raw, flags=re.S)
-        raw = re.sub(r",(\s*[}\]])", r"\1", raw)
+        # drop // and /* */ comments, but never inside strings ("@/*", "**/*.ts")
+        raw = re.sub(r'("(?:\\.|[^"\\])*")|//[^\n]*|/\*.*?\*/', lambda m: m.group(1) or "", raw, flags=re.S)
+        raw = re.sub(r'("(?:\\.|[^"\\])*")|,(\s*[}\]])', lambda m: m.group(1) or m.group(2), raw)
         return json.loads(raw)
     except (OSError, ValueError):
         return {}

@@ -67,3 +67,15 @@ def test_plain_prefers_local(tmp_path):
     facts[-1].defs.append(Definition("c.py::render", "render", None, "c.py", 5, "python"))
     facts[-1].calls[0] = CallSite("c.py::go", "render", None, "plain", 2)
     assert edges(build_graph(facts, tmp_path)) == {("c.py::go", "c.py::render"): "resolved"}
+
+
+def test_tsconfig_globs_are_not_comments(tmp_path):
+    from calltree.lang import load_facts
+    (tmp_path / "tsconfig.json").write_text(
+        '{\n  // comment\n  "compilerOptions": { /* block */ "paths": { "@/*": ["./*"] }, },\n'
+        '  "include": ["**/*.ts", "**/*.tsx"]\n}\n')
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "lib/a.ts").write_text("export function load() {}\n")
+    (tmp_path / "page.tsx").write_text('import { load } from "@/lib/a";\nexport default function P() { load(); }\n')
+    g = build_graph(load_facts(tmp_path), tmp_path)
+    assert edges(g) == {("page.tsx::P", "lib/a.ts::load"): "resolved"}
