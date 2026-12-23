@@ -1,6 +1,8 @@
 """Go: functions, methods (receiver type as class), calls, imports, package."""
 from __future__ import annotations
 
+import re
+
 import tree_sitter as ts
 
 from ..model import MODULE, CallSite, Definition, FileFacts, Import, def_id
@@ -18,6 +20,15 @@ def _receiver(node: ts.Node) -> tuple[str | None, str | None]:
     return typ or None, var
 
 
+def _default_local(mod: str) -> str:
+    """Package name Go binds for an import path: chi for .../chi/v5, yaml for gopkg.in/yaml.v3."""
+    parts = mod.split("/")
+    last = parts[-1]
+    if re.fullmatch(r"v\d+", last) and len(parts) > 1:
+        last = parts[-2]
+    return re.sub(r"\.v\d+$", "", last)
+
+
 def extract_go(path: str, lang: str, source: bytes) -> FileFacts:
     tree, errors = parse(lang, source)
     facts = FileFacts(path=path, lang=lang, errors=errors)
@@ -32,7 +43,7 @@ def extract_go(path: str, lang: str, source: bytes) -> FileFacts:
         if t == "import_spec":
             mod = text(node.child_by_field_name("path")).strip('"`')
             alias = node.child_by_field_name("name")
-            local = text(alias) if alias is not None else mod.rsplit("/", 1)[-1]
+            local = text(alias) if alias is not None else _default_local(mod)
             facts.imports.append(Import(path, local, mod, None))
             return
         if t in ("function_declaration", "method_declaration"):

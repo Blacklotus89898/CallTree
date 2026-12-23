@@ -52,8 +52,8 @@ def extract_python(path: str, lang: str, source: bytes) -> FileFacts:
                 if ch.type == "aliased_import":
                     mod = text(ch.child_by_field_name("name"))
                     facts.imports.append(Import(path, text(ch.child_by_field_name("alias")), mod, None))
-                elif ch.type == "dotted_name":
-                    facts.imports.append(Import(path, text(ch), text(ch), None))
+                elif ch.type == "dotted_name":  # import a.b binds the name a
+                    facts.imports.append(Import(path, text(ch).split(".")[0], text(ch), None))
             return
         elif t == "import_from_statement":
             mod = text(node.child_by_field_name("module_name"))

@@ -69,6 +69,17 @@ def extract_ecmascript(path: str, lang: str, source: bytes) -> FileFacts:
                 did = add_def(name, cls, node, prefix)
                 in_def(value, did, f"{prefix}{name}.")
                 return
+        if t == "export_statement" and node.child_by_field_name("source") is not None:
+            mod = _strip_quotes(text(node.child_by_field_name("source")))
+            clause = next((c for c in node.named_children if c.type == "export_clause"), None)
+            if clause is None:  # export * from "x"
+                facts.imports.append(Import(path, f"*{mod}", mod, "*"))
+            else:
+                for spec in (s for s in clause.named_children if s.type == "export_specifier"):
+                    name = text(spec.child_by_field_name("name"))
+                    alias = spec.child_by_field_name("alias")
+                    facts.imports.append(Import(path, text(alias) if alias else name, mod, name))
+            return
         if t == "export_statement":
             # `export default function () {}` without a name
             decl = node.child_by_field_name("declaration") or node.child_by_field_name("value")

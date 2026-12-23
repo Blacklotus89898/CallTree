@@ -14,6 +14,7 @@ TS_EXTS = ("", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", "/index.ts", "/inde
 RANK = {"resolved": 0, "guessed": 1, "ambiguous": 2, "unresolved": 3, "external": 4}
 MAX_AMBIGUOUS = 3
 MAX_HOPS = 4
+FAMILY = {"python": "python", "go": "go", "typescript": "es", "tsx": "es", "javascript": "es"}
 
 
 def _external_package(spec: str, lang: str) -> str:
@@ -58,6 +59,11 @@ class Resolver:
                     self.top[f.path][d.name] = d
             for imp in f.imports:
                 self.imports[f.path][imp.local] = imp
+        self.go_dirs: dict[str, list[str]] = defaultdict(list)  # dir -> go files
+        for p in sorted(self.files):
+            if self.files[p].lang == "go":
+                self.go_dirs[posixpath.dirname(p)].append(p)
+        self._pkg_cache: dict[str, list[str]] = {}
         self._tsconfig_cache: dict[str, tuple[str, dict, str | None]] = {}
         self._gomod_cache: dict[str, tuple[str, str] | None] = {}
 
@@ -144,16 +150,17 @@ class Resolver:
             return []
         pkg_dir = posixpath.normpath(posixpath.join(info[0], spec[len(info[1]):].lstrip("/")))
         pkg_dir = "" if pkg_dir == "." else pkg_dir
-        return sorted(p for p in self.files if posixpath.dirname(p) == pkg_dir and p.endswith(".go"))
+        return self.go_dirs.get(pkg_dir, [])
 
     # ---------- symbol lookup ----------
     def _same_package(self, src: str) -> list[str]:
         f = self.files[src]
         if f.lang != "go":
             return [src]
-        d = posixpath.dirname(src)
-        return [src] + sorted(p for p, ff in self.files.items()
-                              if p != src and ff.lang == "go" and posixpath.dirname(p) == d and ff.package == f.package)
+        if src not in self._pkg_cache:
+            same = [p for p in self.go_dirs[posixpath.dirname(src)] if p != src and self.files[p].package == f.package]
+            self._pkg_cache[src] = [src] + same
+        return self._pkg_cache[src]
 
     def find_symbol(self, file: str, name: str, hops: int = 0) -> tuple[str, Definition | str | None]:
         """Look `name` up as seen from `file`.
@@ -166,10 +173,19 @@ class Resolver:
             if name in self.classes[f]:
                 return "class", f"{f}|{name}"
         imp = self.imports[file].get(name)
-        if imp is None or hops >= MAX_HOPS:
+        if hops >= MAX_HOPS:
+            return "none", None
+        if imp is None:
+            for star in (i for i in self.imports[file].values() if i.name == "*"):  # export * from "x"
+                for t in self.module_files(file, star.module):
+                    kind, val = self.find_symbol(t, name, hops + 1)
+                    if kind in ("def", "class"):
+                        return kind, val
             return "none", None
         targets = self.module_files(file, imp.module)
         if not targets:
+            if imp.module.startswith("."):
+                return "none", None  # relative import we could not place: never call it a library
             return "external", _external_package(imp.module, self.files[file].lang)
         if imp.name is None:
             return "none", None  # whole-module import used as a value
@@ -227,17 +243,40 @@ class Resolver:
                 return [Edge(src, f"ext::{val}", "external")]
             return []  # builtin or global: no edge
         # member call obj.name()
-        receiver = call.receiver or ""
-        head = receiver.split(".")[0]
-        imp = self.imports[file].get(head) if re.fullmatch(r"[\w$.]+", receiver) else None
+        receiver = (call.receiver or "").strip()
+        lang = self.files[file].lang
+        m_new = re.match(r"new\s+([\w$]+)\s*\(", receiver)
+        if m_new:  # new X().name()
+            k, val = self.find_symbol(file, m_new.group(1))
+            if k == "class":
+                f, cls = val.split("|", 1)
+                m = self.find_method(f, cls, call.name)
+                return [Edge(src, m.id, "resolved")] if m else []
+            return [Edge(src, f"ext::{val}", "external")] if k == "external" else []
+        m_head = re.match(r"[\w$]+", receiver)
+        head = m_head.group(0) if m_head else ""
+        chained = "(" in receiver or "[" in receiver
+        imp = self.imports[file].get(head)
+        if imp is not None and imp.name is not None and lang == "python":
+            sep = "" if imp.module.endswith(".") else "."
+            sub_targets = self.module_files(file, f"{imp.module}{sep}{imp.name}")  # from pkg import module
+            if sub_targets:
+                imp = Import(file, head, f"{imp.module}{sep}{imp.name}", None)
         if imp is not None:
-            lang = self.files[file].lang
             if imp.name is None:  # module import: mod.f() / pkg.sub.f()
-                rest = receiver[len(head):].lstrip(".")
-                spec = imp.module + (("." if lang == "python" else "/") + rest.replace(".", "/" if lang != "python" else ".") if rest else "")
-                targets = self.module_files(file, spec) or (self.module_files(file, imp.module) if rest else [])
+                rest = receiver[len(head):].lstrip(".") if not chained else ""
+                if lang == "python":
+                    spec = (receiver if imp.module.split(".")[0] == head else
+                            imp.module + ("." + rest if rest else "")) if not chained else imp.module
+                else:
+                    spec = imp.module + ("/" + rest.replace(".", "/") if rest else "")
+                targets = self.module_files(file, spec) or self.module_files(file, imp.module)
                 if not targets:
+                    if imp.module.startswith("."):
+                        return []
                     return [Edge(src, f"ext::{_external_package(imp.module, lang)}", "external")]
+                if chained:
+                    return []  # mod.make().run(): result type unknown
                 for t in targets:
                     k, val = self.find_symbol(t, call.name, 1)
                     if k == "def":
@@ -249,7 +288,7 @@ class Resolver:
             k, val = self.find_symbol(file, head)  # from x import Thing; Thing.method()
             if k == "external":
                 return [Edge(src, f"ext::{val}", "external")]
-            if k == "class":
+            if k == "class" and not chained:
                 f, cls = val.split("|", 1)
                 m = self.find_method(f, cls, call.name)
                 if m is not None:
@@ -261,10 +300,13 @@ class Resolver:
                 m = self.find_method(f, cls, call.name)
                 if m is not None:
                     return [Edge(src, m.id, "resolved")]
+        if chained:
+            return []  # a.b().c(): no type for the chain, guessing by name is mostly wrong
         return self.by_name_edges(src, call.name)
 
     def by_name_edges(self, src: str, name: str) -> list[Edge]:
-        cands = [d for d in self.by_name.get(name, []) if d.id != src]
+        fam = FAMILY.get(self.files[src.split("::", 1)[0]].lang) if src.split("::", 1)[0] in self.files else None
+        cands = [d for d in self.by_name.get(name, []) if d.id != src and FAMILY.get(d.lang) == fam]
         if not cands:
             return []  # library method on an unknown object
         if len(cands) == 1:
