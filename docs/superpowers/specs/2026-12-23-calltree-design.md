@@ -69,8 +69,9 @@ Prints a summary: files parsed, functions, edges by kind (resolved / guessed / a
 
 ### Tech
 
-- Python 3.13 project managed with uv; `tree-sitter` + `tree-sitter-language-pack`; console script `calltree`.
-- Layout: `calltree/scan.py, parse.py, resolve.py, entry.py, walk.py, render.py, cli.py`, `calltree/queries/{python,typescript,tsx,javascript,go}.scm`.
+- Python 3.13 project managed with uv; `tree-sitter` + per-language grammar packages (`tree-sitter-python`, `-typescript`, `-javascript`, `-go`); `tree-sitter-language-pack` 2.x changed API and downloads grammars at runtime. Console script `calltree`.
+- Extractors walk the syntax tree in Python (one module per language) instead of `.scm` query files, because each call needs its enclosing function and class.
+- Layout: `calltree/scan.py, resolve.py, entry.py, walk.py, render.py, cli.py`, `calltree/lang/{python,ecmascript,golang}.py`.
 - Tests: pytest on small fixture repos per language (each with known call edges, including a method call, an import, a cycle, an ambiguous name), plus a snapshot test of the Mermaid output.
 
 ### Validation on real repos
