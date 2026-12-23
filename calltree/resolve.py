@@ -197,14 +197,12 @@ class Resolver:
             return "external", _external_package(imp.module, self.files[file].lang)
         if imp.name is None:
             return "none", None  # whole-module import used as a value
-        wanted = [imp.name] if imp.name != "default" else [name, "default"]
         for t in targets:
-            for w in wanted:
-                kind, val = self.find_symbol(t, w, hops + 1)
-                if kind in ("def", "class"):
-                    return kind, val
-        if imp.name == "default" and targets and len(self.top[targets[0]]) == 1:
-            return "def", next(iter(self.top[targets[0]].values()))
+            # a default import is whatever the target exports as default, never the importing name
+            w = (self.files[t].default_export or "default") if imp.name == "default" and t in self.files else imp.name
+            kind, val = self.find_symbol(t, w, hops + 1)
+            if kind in ("def", "class"):
+                return kind, val
         return "none", None
 
     def find_method(self, file: str, cls: str, name: str, depth: int = 0) -> Definition | None:

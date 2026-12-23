@@ -29,16 +29,35 @@ def _first_arg(call: ts.Node) -> ts.Node | None:
     return args.named_children[0] if args is not None and args.named_children else None
 
 
-def _lazy_import(node: ts.Node) -> str | None:
-    """Module spec of the first import("x") inside node."""
+def _lazy_import(node: ts.Node) -> tuple[str, str] | None:
+    """(module spec, export name) loaded by the first import("x") inside node.
+
+    import("x") gives the default export; import("x").then(m => m.Named) gives Named.
+    Any other .then(...) is not understood, so None.
+    """
     stack = [node]
     while stack:
         n = stack.pop()
         if n.type == "call_expression" and (f := n.child_by_field_name("function")) is not None and f.type == "import":
             arg = _first_arg(n)
-            return _strip_quotes(text(arg)) if arg is not None and arg.type in ("string", "template_string") else None
+            if arg is None or arg.type not in ("string", "template_string"):
+                return None
+            mod, parent = _strip_quotes(text(arg)), n.parent
+            if parent is None or parent.type != "member_expression":
+                return mod, "default"
+            if text(parent.child_by_field_name("property")) != "then" or parent.parent is None:
+                return None
+            fn = _first_arg(parent.parent)
+            body = fn.child_by_field_name("body") if fn is not None and fn.type == "arrow_function" else None
+            if body is not None and body.type == "member_expression":
+                return mod, text(body.child_by_field_name("property"))
+            return None
         stack.extend(reversed(n.named_children))
     return None
+
+
+def _is_default(node: ts.Node) -> bool:
+    return any(c.type == "default" for c in node.children)
 
 
 def extract_ecmascript(path: str, lang: str, source: bytes) -> FileFacts:
@@ -96,8 +115,9 @@ def extract_ecmascript(path: str, lang: str, source: bytes) -> FileFacts:
                     did = add_def(name, cls, node, prefix)
                     in_def(arg, did, f"{prefix}{name}.")
                     return
-                if callee in LAZY and arg is not None and (mod := _lazy_import(arg)):  # dynamic(() => import("x"))
-                    facts.imports.append(Import(path, name, mod, "default"))
+                if callee in LAZY and arg is not None and caller == module_id and cls is None:
+                    if (lazy := _lazy_import(arg)) is not None:  # dynamic(() => import("x")) at file level
+                        facts.imports.append(Import(path, name, lazy[0], lazy[1]))
                     return
         if t == "export_statement" and node.child_by_field_name("source") is not None:
             mod = _strip_quotes(text(node.child_by_field_name("source")))
@@ -110,10 +130,29 @@ def extract_ecmascript(path: str, lang: str, source: bytes) -> FileFacts:
                     alias = spec.child_by_field_name("alias")
                     facts.imports.append(Import(path, text(alias) if alias else name, mod, name))
             return
+        if t == "export_statement" and _is_default(node):
+            target = node.child_by_field_name("declaration") or node.child_by_field_name("value")
+            if target is not None and target.type == "call_expression" and \
+                    text(target.child_by_field_name("function")) in WRAPPERS:  # export default memo(X)
+                target = _first_arg(target)
+            if target is not None:
+                named = target.child_by_field_name("name") if target.type not in ("identifier",) else target
+                if target.type == "identifier":
+                    facts.default_export = text(target)
+                elif target.type in FUNC_VALUES or target.type.endswith(("function_declaration", "class_declaration", "class")):
+                    facts.default_export = text(named) if named is not None and text(named) else "default"
+        if t == "export_statement" and node.child_by_field_name("source") is None:
+            clause = next((c for c in node.named_children if c.type == "export_clause"), None)
+            for spec in (clause.named_children if clause is not None else []):
+                alias = spec.child_by_field_name("alias")
+                if spec.type == "export_specifier" and alias is not None and text(alias) == "default":
+                    facts.default_export = text(spec.child_by_field_name("name"))  # export { X as default }
         if t == "export_statement":
             # `export default function () {}` without a name
             decl = node.child_by_field_name("declaration") or node.child_by_field_name("value")
-            if decl is not None and decl.type in FUNC_VALUES:
+            if decl is not None and decl.type == "call_expression" and text(decl.child_by_field_name("function")) in WRAPPERS:
+                decl = _first_arg(decl)
+            if decl is not None and decl.type in FUNC_VALUES and not text(decl.child_by_field_name("name")):
                 did = add_def("default", cls, decl, prefix)
                 in_def(decl, did, "default.")
                 return

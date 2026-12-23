@@ -48,6 +48,7 @@ class FileFacts:
     package: str | None = None  # Go package name
     errors: bool = False  # tree-sitter reported syntax errors or bytes were not UTF-8
     receivers: dict[str, str] = field(default_factory=dict)  # Go method def id -> receiver var
+    default_export: str | None = None  # TS/JS: name of the def exported as default ("default" if anonymous)
 
 
 @dataclass(frozen=True)

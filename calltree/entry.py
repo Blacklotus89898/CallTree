@@ -77,8 +77,9 @@ def _ecmascript(graph: Graph, repo: Path) -> list[str]:
             found += [d.id for d in _top_defs(graph, p) if d.name in HTTP_METHODS]
         elif NEXT_PAGE.search(p):
             tops = _top_defs(graph, p)
-            main = next((d for d in tops if d.name == "default"), None) or next(
-                (d for d in tops if d.name[:1].isupper()), None)
+            dflt = f.default_export
+            main = next((d for d in tops if d.name == dflt), None) if dflt else next(
+                (d for d in tops if d.name[:1].isupper()), None)  # default export not understood: best guess
             if main is not None:
                 found.append(main.id)
         if any(c.caller == _module(p) and c.name == "listen" for c in f.calls):
