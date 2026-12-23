@@ -76,7 +76,7 @@ Prints a summary: files parsed, functions, edges by kind (resolved / guessed / a
 
 ### Validation on real repos
 
-Run on `Martlet-metro` (TSX), `MTL-Events` (Python) and `archive/MediaFlux-API` (Go); check by hand that 10 edges per repo are right and the diagrams are readable.
+Run on `Martlet-metro` (TSX), `MTL-Events` (Python) and `a private Go API` (Go); check by hand that 10 edges per repo are right and the diagrams are readable.
 
 ## Calls I made (correct any)
 
