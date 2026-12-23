@@ -1,0 +1,20 @@
+flowchart LR
+  subgraph g0["main.py"]
+    n0["main.py<br/><small>module</small>"]
+    n1["run<br/><small>main.py:5</small>"]
+  end
+  subgraph g1["svc/core.py"]
+    n2["Engine.start<br/><small>svc/core.py:10</small>"]
+    n3["helper<br/><small>svc/core.py:18</small>"]
+    n4["Base.boot<br/><small>svc/core.py:5</small>"]
+    n5["Engine.step<br/><small>svc/core.py:14</small>"]
+  end
+  n6["ext: os"]:::faint
+  n0 --> n1
+  n1 -.->|?| n2
+  n1 --> n3
+  n2 --> n4
+  n2 --> n5
+  n3 -.-> n6
+  n5 --> n2
+  classDef faint fill:#eee,stroke:#bbb,color:#777

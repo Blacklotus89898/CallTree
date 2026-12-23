@@ -1,0 +1,88 @@
+"""Mermaid, Markdown and JSON output."""
+from __future__ import annotations
+
+import json
+import posixpath
+import re
+from dataclasses import asdict
+from pathlib import Path
+from typing import Literal
+
+from .model import MODULE, Graph
+from .walk import SubGraph
+
+ARROWS = {"resolved": "-->", "guessed": "-.->|?|", "ambiguous": "-.->|??|", "unresolved": "-.->", "external": "-.->"}
+
+
+def _esc(s: str) -> str:
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "#quot;")
+
+
+def _label(node: str, graph: Graph) -> tuple[str, str | None]:
+    """(label, file or None for synthetic leaves)."""
+    if node.startswith("ext::"):
+        return f"ext: {_esc(node[5:])}", None
+    if node.startswith("?::"):
+        return f"? {_esc(node[3:])}", None
+    path, _, name = node.partition("::")
+    d = graph.defs.get(node)
+    if name == MODULE:
+        return f"{_esc(posixpath.basename(path))}<br/><small>module</small>", path
+    where = f"{path}:{d.line}" if d else path
+    return f"{_esc(name)}<br/><small>{_esc(where)}</small>", path
+
+
+def to_mermaid(sub: SubGraph, graph: Graph, group: Literal["file", "dir"] = "file") -> str:
+    ids = {n: f"n{i}" for i, n in enumerate(sub.nodes)}
+    groups: dict[str, list[str]] = {}
+    loose: list[str] = []
+    lines = ["flowchart LR"]
+    for n in sub.nodes:
+        label, path = _label(n, graph)
+        line = f'{ids[n]}["{label}"]' + (":::faint" if path is None else "")
+        if path is None:
+            loose.append(line)
+        else:
+            key = path if group == "file" else (posixpath.dirname(path) or ".")
+            groups.setdefault(key, []).append(line)
+    for gi, (key, members) in enumerate(groups.items()):
+        lines.append(f'  subgraph g{gi}["{_esc(key)}"]')
+        lines += [f"    {m}" for m in members]
+        lines.append("  end")
+    lines += [f"  {m}" for m in loose]
+    for e in sub.edges:
+        lines.append(f"  {ids[e.src]} {ARROWS[e.kind]} {ids[e.dst]}")
+    for ti, (n, count) in enumerate(sub.truncated.items()):
+        lines.append(f'  t{ti}["+{count} more"]:::faint')
+        lines.append(f"  {ids[n]} -.- t{ti}")
+    lines.append("  classDef faint fill:#eee,stroke:#bbb,color:#777")
+    return "\n".join(lines) + "\n"
+
+
+def slug(entry: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]+", "_", entry).strip("_")
+
+
+def write_outputs(subs: list[SubGraph], graph: Graph, out: Path, group: Literal["file", "dir"],
+                  as_json: bool) -> list[Path]:
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    written = []
+    md = ["# Call tree", "", "Edges: solid = resolved, `?` = guessed by name, `??` = ambiguous, grey = unresolved or library.", ""]
+    for sub in subs:
+        text = to_mermaid(sub, graph, group)
+        p = out / f"{slug(sub.entry)}.mmd"
+        p.write_text(text, encoding="utf-8")
+        written.append(p)
+        md += [f"## `{sub.entry}`", "", f"{len(sub.nodes)} functions, {len(sub.edges)} calls"
+               + (f", {sum(sub.truncated.values())} cut off by limits" if sub.truncated else ""), "",
+               "```mermaid", text.rstrip("\n"), "```", ""]
+    p = out / "CALLTREE.md"
+    p.write_text("\n".join(md), encoding="utf-8")
+    written.append(p)
+    if as_json:
+        p = out / "graph.json"
+        p.write_text(json.dumps({"defs": [asdict(d) for d in graph.defs.values()],
+                                 "edges": [asdict(e) for e in graph.edges]}, indent=1), encoding="utf-8")
+        written.append(p)
+    return written
