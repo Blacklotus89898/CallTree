@@ -1,0 +1,49 @@
+name: CallTree
+description: Mermaid call graphs from a repo's entry points (Python, TS/TSX/JS, Go)
+branding: {icon: git-branch, color: blue}
+inputs:
+  path:
+    description: Repo folder to scan
+    default: "."
+  out:
+    description: Output folder, committed to the repo
+    default: docs/calltree
+  args:
+    description: Extra calltree flags, e.g. "--depth 8 --entry src/main.py:main"
+    default: ""
+  commit:
+    description: Commit changed diagrams back to the branch ("true"/"false")
+    default: "false"
+  summary:
+    description: Show CALLTREE.md on the run's summary page ("true"/"false")
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@v10.4.2
+    - name: Generate call graphs
+      shell: bash
+      env:
+        IN_PATH: ${{ inputs.path }}
+        IN_OUT: ${{ inputs.out }}
+        IN_ARGS: ${{ inputs.args }}
+      run: |
+        # shellcheck disable=SC2086  # IN_ARGS is a list of flags
+        uv run -q --frozen --project "$GITHUB_ACTION_PATH" calltree "$IN_PATH" --out "$IN_OUT" $IN_ARGS
+    - name: Job summary
+      if: inputs.summary == 'true'
+      shell: bash
+      env:
+        IN_OUT: ${{ inputs.out }}
+      run: head -c 1000000 "$IN_OUT/CALLTREE.md" >> "$GITHUB_STEP_SUMMARY"
+    - name: Commit changes
+      if: inputs.commit == 'true'
+      shell: bash
+      env:
+        IN_OUT: ${{ inputs.out }}
+      run: |
+        git add -A -- "$IN_OUT"
+        if git diff --cached --quiet; then echo "call graphs unchanged"; exit 0; fi
+        git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+          commit -q -m "chore: update call graphs [skip ci]"
+        git pull -q --rebase && git push -q

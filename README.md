@@ -53,6 +53,33 @@ Also understood: functions nested inside a function or component (`const onClick
 |------|------:|----------:|------|--------:|-----:|
 | Martlet-metro (TSX, Next.js) | 440 | 1471 | 2461 / 27 / 0 / 0 / 564 | 50 | ~2 s |
 | MTL-Events (Python + JS) | 47 | 309 | 413 / 25 / 5 / 0 / 144 | 8 | <1 s |
-| MediaFlux-API (Go) | 62 | 197 | 327 / 23 / 0 / 0 / 254 | 1 | ~1 s |
+| Private Go API (Go) | 62 | 197 | 327 / 23 / 0 / 0 / 254 | 1 | ~1 s |
 
 10 sampled edges per repo checked by hand against the source: 28/30 right; the 2 wrong ones were both marked ambiguous (DOM `.remove()`, `requests` `raise_for_status` matched test fakes). Found and fixed during validation: `tsconfig.json` globs like `"@/*"` / `"**/*.ts"` were read as comments, which hid every `@/` import.
+
+## GitHub Action
+
+Regenerates the diagrams on every push to `main` and commits them to `docs/calltree/` when they change. The bot's commit carries `[skip ci]` and, being made with `GITHUB_TOKEN`, never triggers workflows. On pull requests it only shows the diagrams on the run's summary page.
+
+```yaml
+# .github/workflows/calltree.yml
+name: Call graphs
+on:
+  push: {branches: [main]}
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: {group: calltree-${{ github.ref }}, cancel-in-progress: true}
+jobs:
+  calltree:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Blacklotus89898/CallTree@v1
+        with:
+          commit: ${{ github.event_name == 'push' }}
+          # args: --depth 8 --lang py
+```
+
+Inputs: `path` (default `.`), `out` (default `docs/calltree`), `args` (extra flags), `commit`, `summary`.
