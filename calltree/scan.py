@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -12,7 +13,9 @@ LANG_BY_EXT = {
     ".js": "javascript", ".jsx": "javascript", ".mjs": "javascript", ".cjs": "javascript",
     ".go": "go",
 }
-SKIP_DIRS = {"node_modules", ".venv", "venv", "vendor", "dist", "build", ".git", ".next", "__pycache__"}
+SKIP_DIRS = {"node_modules", ".venv", "venv", "vendor", "dist", "build", ".git", ".next", "__pycache__", ".yarn"}
+SKIP_NAME = re.compile(r"(^|/)\.pnp\.c?js$|\.min\.js$")
+MAX_BYTES = 512 * 1024  # bigger source files are bundles or generated code
 
 
 def _lang(path: str) -> str | None:
@@ -55,6 +58,8 @@ def scan_files(repo: Path, langs: set[str] | None = None) -> list[tuple[str, str
         if any(part in SKIP_DIRS for part in p.split("/")[:-1]):
             continue
         lang = _lang(p)
-        if lang and (langs is None or lang in langs) and (repo / p).is_file():
+        if SKIP_NAME.search(p):
+            continue
+        if lang and (langs is None or lang in langs) and (repo / p).is_file() and (repo / p).stat().st_size <= MAX_BYTES:
             result.append((p, lang))
     return sorted(result)

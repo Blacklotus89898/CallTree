@@ -7,7 +7,7 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
-from .model import MODULE, CallSite, Definition, Edge, FileFacts, Graph, Import
+from .model import MODULE, CallSite, Definition, Edge, FileFacts, Graph, Import, def_id
 
 CTOR_NAMES = ("__init__", "constructor")
 TS_EXTS = ("", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", "/index.ts", "/index.tsx", "/index.js", "/index.jsx")
@@ -15,6 +15,13 @@ RANK = {"resolved": 0, "guessed": 1, "ambiguous": 2, "unresolved": 3, "external"
 MAX_AMBIGUOUS = 3
 MAX_HOPS = 4
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|spec|testdata)/|(^|/)test_[^/]*\.py$|_test\.(py|go)$|\.(test|spec)\.[jt]sx?$")
+# Methods nearly every library type has: a name match says nothing about which one is called.
+NO_GUESS = {
+    "go": {"Error", "String", "Close", "Read", "Write", "Len", "Less", "Swap", "Unwrap", "ServeHTTP",
+           "MarshalJSON", "UnmarshalJSON", "Format", "Is", "As"},
+    "es": {"toString", "valueOf", "toJSON", "then", "catch", "finally"},
+    "python": {"close", "read", "write", "__enter__", "__exit__", "__str__", "__repr__"},
+}
 FAMILY = {"python": "python", "go": "go", "typescript": "es", "tsx": "es", "javascript": "es"}
 
 
@@ -242,6 +249,13 @@ class Resolver:
         src = call.caller
         caller = self.defs.get(src)
         kind = call.kind
+        if kind == "import":
+            hits = self._ts_module(file, call.name)
+            if hits:
+                return [Edge(src, def_id(hits[0], MODULE), "resolved")]
+            if call.name.startswith("."):
+                return []
+            return [Edge(src, f"ext::{_external_package(call.name, self.files[file].lang)}", "external")]
         if kind == "member" and self.files[file].receivers.get(src) == call.receiver:
             kind = "self"
         if kind == "self" and caller is not None and caller.cls:
@@ -326,6 +340,8 @@ class Resolver:
 
     def by_name_edges(self, src: str, name: str) -> list[Edge]:
         fam = FAMILY.get(self.files[src.split("::", 1)[0]].lang) if src.split("::", 1)[0] in self.files else None
+        if name in NO_GUESS.get(fam, ()):
+            return []
         # obj.name() can only reach a method: plain and nested functions are never candidates
         cands = [d for d in self.by_name.get(name, []) if d.cls and d.id != src and FAMILY.get(d.lang) == fam]
         if not TEST_PATH.search(src.split("::", 1)[0]):

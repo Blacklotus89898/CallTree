@@ -46,20 +46,30 @@ def _python(graph: Graph, repo: Path) -> list[str]:
 
 def _ecmascript(graph: Graph, repo: Path) -> list[str]:
     found = []
-    pkg = repo / "package.json"
-    if pkg.is_file():
+    es = [p for p, f in graph.files.items() if f.lang in ("typescript", "tsx", "javascript")]
+    pkg_dirs = sorted({"/".join(p.split("/")[:i]) for p in es for i in range(p.count("/") + 1)})
+    for d in pkg_dirs:  # the root package and every workspace package
+        pkg = repo / d / "package.json"
+        if not pkg.is_file():
+            continue
         try:
             data = json.loads(pkg.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             data = {}
+        if not isinstance(data, dict):
+            continue
         targets = [data.get("main")]
         b = data.get("bin")
         targets += list(b.values()) if isinstance(b, dict) else [b]
         start = (data.get("scripts") or {}).get("start", "")
         targets += [tok for tok in str(start).split() if re.search(r"\.(m?[jt]sx?|cjs)$", tok)]
-        for t in targets:
-            if isinstance(t, str) and t.lstrip("./") in graph.files:
-                found.append(_module(t.lstrip("./")))
+        prefix = f"{d}/" if d else ""
+        hits = [prefix + t.removeprefix("./") for t in targets if isinstance(t, str)]
+        hits = [h for h in hits if h in graph.files]
+        if not hits and d:  # main points at built output: use the package's source index
+            hits = next(([f"{prefix}src/index.{x}"] for x in ("ts", "tsx", "js", "jsx", "mjs")
+                         if f"{prefix}src/index.{x}" in graph.files), [])
+        found += [_module(h) for h in hits]
     for p, f in graph.files.items():
         if f.lang not in ("typescript", "tsx", "javascript"):
             continue
