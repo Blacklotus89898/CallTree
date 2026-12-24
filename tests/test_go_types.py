@@ -80,3 +80,28 @@ def test_builtin_typed_values_get_no_edge(tmp_path):
         "x.go": "package main\nfunc F(name string, ids []string) { name.Get(); ids.Get() }\n",
     }))
     assert e == {}
+
+
+AB = "package main\ntype A struct{}\nfunc (a A) Get() {}\ntype B struct{}\nfunc (b B) Get() {}\n"
+
+
+def test_shadowed_name_is_not_typed_function_wide(tmp_path):
+    e = edges(write(tmp_path, {"go.mod": GO_MOD, "ab.go": AB,
+                               "f.go": "package main\nfunc F(x A) {\n  x.Get()\n  {\n    x := B{}\n    x.Get()\n  }\n}\n"}))
+    assert ("f.go::F", "ab.go::B.Get") not in e or e[("f.go::F", "ab.go::B.Get")] != "resolved"
+    assert e.get(("f.go::F", "ab.go::A.Get")) != "resolved" or e.get(("f.go::F", "ab.go::B.Get")) != "resolved"
+    assert all(k != "resolved" for k in e.values())  # name has two types: fall back to guessing
+
+
+def test_untyped_redeclaration_also_blocks_typing(tmp_path):
+    e = edges(write(tmp_path, {"go.mod": GO_MOD, "ab.go": AB,
+                               "f.go": "package main\nfunc g() B { return B{} }\n"
+                                       "func F(x A) {\n  for _, x := range []B{} { x.Get() }\n  y := g()\n  y.Get()\n}\n"}))
+    assert e.get(("f.go::F", "ab.go::A.Get")) != "resolved"
+
+
+def test_multi_var_declaration_pairs_names_with_values(tmp_path):
+    e = edges(write(tmp_path, {"go.mod": GO_MOD, "ab.go": AB,
+                               "f.go": "package main\nfunc F() {\n  var a, b = A{}, B{}\n  a.Get()\n  b.Get()\n}\n"}))
+    assert e[("f.go::F", "ab.go::A.Get")] == "resolved"
+    assert e[("f.go::F", "ab.go::B.Get")] == "resolved"

@@ -46,6 +46,26 @@ def _literal_type(node: ts.Node | None) -> str | None:
     return None
 
 
+UNKNOWN = "?"  # a name declared more than once with different or unknown types: never typed
+
+
+def _bind(types: dict[str, str], name: str, vtype: str | None) -> None:
+    """Record a declaration. Types are per function, so a second declaration of a name that
+    disagrees (shadowing, x := f()) makes the name unknown rather than retyping every use."""
+    if name == "_":
+        return
+    new = vtype or UNKNOWN
+    types[name] = new if types.get(name, new) == new else UNKNOWN
+
+
+def _bind_params(types: dict[str, str], params: ts.Node | None) -> None:
+    for pd in (params.named_children if params is not None else []):
+        if pd.type in ("parameter_declaration", "variadic_parameter_declaration"):
+            ptype = _type_name(pd.child_by_field_name("type")) if pd.type == "parameter_declaration" else "[]"
+            for n in pd.children_by_field_name("name"):
+                _bind(types, text(n), ptype)
+
+
 def _default_local(mod: str) -> str:
     """Package name Go binds for an import path: chi for .../chi/v5, yaml for gopkg.in/yaml.v3."""
     parts = mod.split("/")
@@ -95,30 +115,34 @@ def extract_go(path: str, lang: str, source: bytes) -> FileFacts:
             types = facts.var_types.setdefault(did, {})
             if var:
                 facts.receivers[did] = var
-                types[var] = cls
-            params = node.child_by_field_name("parameters")
-            for pd in (params.named_children if params is not None else []):
-                if pd.type == "parameter_declaration" and (ptype := _type_name(pd.child_by_field_name("type"))):
-                    for n in pd.children_by_field_name("name"):
-                        types[text(n)] = ptype
+                _bind(types, var, cls)
+            _bind_params(types, node.child_by_field_name("parameters"))
             body = node.child_by_field_name("body")
             if body is not None:
                 walk(body, did)
             return
-        if caller != module_id and t == "var_spec":  # var p runs.Other
-            vtype = _type_name(node.child_by_field_name("type"))
-            if vtype is None:
+        if caller != module_id:
+            types = facts.var_types.setdefault(caller, {})
+            if t == "var_spec":  # var p runs.Other / var a, b = A{}, B{}
+                names = [text(n) for n in node.children_by_field_name("name")]
+                vtype = _type_name(node.child_by_field_name("type"))
                 vals = node.child_by_field_name("value")
-                vtype = _literal_type(vals.named_children[0]) if vals is not None and vals.named_children else None
-            for n in node.children_by_field_name("name"):
-                if vtype:
-                    facts.var_types.setdefault(caller, {})[text(n)] = vtype
-        if caller != module_id and t == "short_var_declaration":  # o := &runs.Other{}
-            left, right = node.child_by_field_name("left"), node.child_by_field_name("right")
-            if left is not None and right is not None and len(left.named_children) == len(right.named_children):
-                for n, v in zip(left.named_children, right.named_children):
-                    if n.type == "identifier" and (vtype := _literal_type(v)):
-                        facts.var_types.setdefault(caller, {})[text(n)] = vtype
+                values = vals.named_children if vals is not None else []
+                for i, n in enumerate(names):
+                    _bind(types, n, vtype or (_literal_type(values[i]) if len(values) == len(names) else None))
+            elif t in ("short_var_declaration", "range_clause"):  # o := &runs.Other{} / for k, v := range
+                left, right = node.child_by_field_name("left"), node.child_by_field_name("right")
+                lhs = [n for n in (left.named_children if left is not None else []) if n.type == "identifier"]
+                values = right.named_children if right is not None and t == "short_var_declaration" else []
+                for i, n in enumerate(lhs):
+                    _bind(types, text(n), _literal_type(values[i]) if len(values) == len(lhs) else None)
+            elif t == "func_literal":  # closure parameters share the enclosing function's names
+                _bind_params(types, node.child_by_field_name("parameters"))
+            elif t in ("type_switch_statement", "receive_statement"):  # switch v := x.(type), v := <-ch
+                for n in node.children_by_field_name("alias") or node.children_by_field_name("left"):
+                    for ident in ([n] if n.type == "identifier" else n.named_children):
+                        if ident.type == "identifier":
+                            _bind(types, text(ident), None)
         if t == "call_expression":
             fn = node.child_by_field_name("function")
             line = node.start_point[0] + 1

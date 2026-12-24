@@ -361,6 +361,8 @@ class Resolver:
         """Edges for recv.a.b.method() when the types along the way are known, else None (fall back)."""
         parts = receiver.split(".")
         ctx, typ = file, self.files[file].var_types[src][parts[0]]
+        if typ == "?":
+            return None  # declared more than once with different types: fall back
         for seg in parts[1:]:  # walk struct fields
             t = self._go_type(ctx, typ)
             if t[0] == "external":
