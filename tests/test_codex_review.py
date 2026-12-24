@@ -43,7 +43,7 @@ def test_unknown_default_export_gives_no_edge(tmp_path):
         "A.ts": "function only() {}\nexport default connect(only);\n",
         "B.ts": "import Thing from './A';\nexport function f() { Thing(); }\n",
     }))
-    assert edges(g) == {}
+    assert not [k for k in edges(g) if k[0] == "B.ts::f"]  # Thing() is not guessed as `only`
 
 
 def test_nested_function_wins_over_global_of_same_name(tmp_path):

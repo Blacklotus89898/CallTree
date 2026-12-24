@@ -11,7 +11,9 @@ from .model import MODULE, CallSite, Definition, Edge, FileFacts, Graph, Import,
 
 CTOR_NAMES = ("__init__", "constructor")
 TS_EXTS = ("", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", "/index.ts", "/index.tsx", "/index.js", "/index.jsx")
-RANK = {"resolved": 0, "guessed": 1, "ambiguous": 2, "unresolved": 3, "external": 4}
+RANK = {"resolved": 0, "callback": 0.5, "guessed": 1, "ambiguous": 2, "unresolved": 3, "external": 4}
+SELF_REFS = {"this", "self", "cls"}
+CONSTRUCTORS = {"__init__", "constructor"}
 MAX_AMBIGUOUS = 3
 MAX_HOPS = 4
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|spec|testdata)/|(^|/)test_[^/]*\.py$|_test\.(py|go)$|\.(test|spec)\.[jt]sx?$")
@@ -250,8 +252,25 @@ class Resolver:
         src = call.caller
         caller = self.defs.get(src)
         kind = call.kind
+        if kind == "defref":
+            return [Edge(src, call.name, "callback")] if call.name in self.defs else []
+        if kind == "load":  # static import: only repo modules matter (build_graph keeps the ones that run code)
+            hits = self.module_files(file, call.name)
+            return [Edge(src, def_id(hits[0], MODULE), "resolved")] if hits and hits[0] != file else []
+        if kind == "callback":
+            recv = call.receiver
+            as_call = CallSite(call.caller, call.name, None if recv in SELF_REFS else recv,
+                               "self" if recv in SELF_REFS else "plain" if recv is None else "member", call.line)
+            return [Edge(src, e.dst, "callback") for e in self.resolve(file, as_call)
+                    if e.kind == "resolved" and e.dst in self.defs
+                    and self.defs[e.dst].name not in CONSTRUCTORS and self.defs[e.dst].name != MODULE]
         if kind == "import":
             hits = self._ts_module(file, call.name)
+            if hits and call.receiver:  # import("x").then(m => m.Name)
+                for t in hits:
+                    k, val = self.find_symbol(t, call.receiver)
+                    if k == "def":
+                        return [Edge(src, val.id, "resolved")]
             if hits:
                 return [Edge(src, def_id(hits[0], MODULE), "resolved")]
             if call.name.startswith("."):
@@ -407,10 +426,27 @@ class Resolver:
 def build_graph(facts: list[FileFacts], repo: Path) -> Graph:
     r = Resolver(facts, repo)
     best: dict[tuple[str, str], Edge] = {}
+    loads: list[Edge] = []
     for f in facts:
         for call in f.calls:
             for e in r.resolve(f.path, call):
+                if call.kind == "load":
+                    loads.append(e)
+                    continue
                 key = (e.src, e.dst)
                 if key not in best or RANK[e.kind] < RANK[best[key].kind]:
                     best[key] = e
+    # Importing a module runs its top-level code. Link to it only when that code does something:
+    # it calls anything, or imports a module that does.
+    runs = {e.src for e in best.values()}
+    grew = True
+    while grew:
+        grew = False
+        for e in loads:
+            if e.dst in runs and e.src not in runs:
+                runs.add(e.src)
+                grew = True
+    for e in loads:
+        if e.dst in runs and (e.src, e.dst) not in best:
+            best[(e.src, e.dst)] = e
     return Graph(defs=r.defs, edges=list(best.values()), files=r.files)

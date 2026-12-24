@@ -13,7 +13,7 @@ from .resolve import TEST_PATH
 
 HEAD = "---\ngenerated_by: calltree\n---\n"
 MAX_LIST = 50
-MARK = {"resolved": "", "guessed": "?", "ambiguous": "??"}
+MARK = {"resolved": "", "callback": " (registers)", "guessed": "?", "ambiguous": "??"}
 
 
 def _title(d: Definition) -> str:
@@ -40,7 +40,7 @@ def _section(d: Definition, repo: str, graph: Graph, out_e: list[Edge], in_e: li
     for e in in_e:
         label, path, line = _where(e.src, graph)
         (tests if TEST_PATH.search(path) else callers).append(f"`{label}`{MARK[e.kind]} ({path}:{line})")
-    calls, guessed, ambiguous, libs = [], [], [], []
+    calls, registers, guessed, ambiguous, libs = [], [], [], [], []
     for e in out_e:
         if e.kind == "external":
             libs.append(e.dst.split("::", 1)[1])
@@ -49,11 +49,13 @@ def _section(d: Definition, repo: str, graph: Graph, out_e: list[Edge], in_e: li
         here = "" if callee.file == d.file else f" ({callee.file}:{callee.line})"
         if e.kind == "resolved":
             calls.append(f"`{_title(callee)}`{here}")
+        elif e.kind == "callback":
+            registers.append(f"`{_title(callee)}`{here}")
         elif e.kind == "guessed":
             guessed.append(f"`{_title(callee)}`?{here}")
         else:
             ambiguous.append(f"`{e.dst}`??")
-    for name, items in (("Called by", callers), ("Calls", calls), ("Guessed", guessed),
+    for name, items in (("Called by", callers), ("Calls", calls), ("Registers", registers), ("Guessed", guessed),
                         ("Ambiguous", ambiguous), ("Tests", tests), ("Libraries", libs)):
         if items:
             lines.append(f"- {name}: {_capped(items) if name != 'Libraries' else ', '.join(sorted(set(items)))}")
@@ -62,7 +64,7 @@ def _section(d: Definition, repo: str, graph: Graph, out_e: list[Edge], in_e: li
 
 def write_kb(graph: Graph, out: Path, repo: str, entries: list[str]) -> list[Path]:
     kb = Path(out) / "kb"
-    known = {"resolved", "guessed", "ambiguous", "external"}
+    known = {"resolved", "callback", "guessed", "ambiguous", "external"}
     edges = sorted({e for e in graph.edges if e.kind in known
                     and (e.kind == "external" or e.dst in graph.defs)}, key=lambda e: (e.src, e.dst, e.kind))
     out_e: dict[str, list[Edge]] = defaultdict(list)

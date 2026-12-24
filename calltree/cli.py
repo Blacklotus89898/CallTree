@@ -64,7 +64,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"files with errors: {sum(f.errors for f in facts)}")
     print(f"functions: {len(graph.defs)}")
     print("edges: " + ", ".join(f"{k}: {kinds.get(k, 0)}"
-                                for k in ("resolved", "guessed", "ambiguous", "unresolved", "external")))
+                                for k in ("resolved", "callback", "guessed", "ambiguous", "unresolved", "external")))
     print(f"entry points: {len(entries)}")
     for sub in subs:
         cut = sum(sub.truncated.values())

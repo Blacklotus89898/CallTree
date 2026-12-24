@@ -56,6 +56,53 @@ def _lazy_import(node: ts.Node) -> tuple[str, str] | None:
     return None
 
 
+HANDOVER = {"object", "pair", "array", "parenthesized_expression", "spread_element", "as_expression", "satisfies_expression"}
+
+
+def _in_call_args(node: ts.Node | None) -> bool:
+    """Is node (an object literal, say) an argument of a call, possibly nested in objects/arrays?"""
+    while node is not None and node.type in HANDOVER:
+        node = node.parent
+    return node is not None and node.type == "arguments" and node.parent is not None \
+        and node.parent.type in ("call_expression", "new_expression")
+
+
+def _then_export(imp_call: ts.Node) -> str | None:
+    """Name taken from the module by import("x").then(m => m.Name) or .then(m => <m.Name />)."""
+    parent = imp_call.parent
+    if parent is None or parent.type != "member_expression" or text(parent.child_by_field_name("property")) != "then":
+        return None
+    fn = _first_arg(parent.parent) if parent.parent is not None else None
+    if fn is None or fn.type != "arrow_function":
+        return None
+    params = fn.child_by_field_name("parameter") or fn.child_by_field_name("parameters")
+    mod_var = text(params).strip("()").strip() if params is not None else ""
+    body = fn.child_by_field_name("body")
+    while body is not None and body.type == "parenthesized_expression" and body.named_children:
+        body = body.named_children[0]
+    if body is not None and body.type == "jsx_element":
+        body = body.child_by_field_name("open_tag")
+    if body is not None and body.type in ("jsx_self_closing_element", "jsx_opening_element"):
+        body = body.child_by_field_name("name")
+    if body is not None and body.type in ("member_expression", "nested_identifier"):
+        obj, _, prop = text(body).rpartition(".")
+        return prop if obj == mod_var and prop else None
+    return None
+
+
+def _ref(node: ts.Node | None) -> tuple[str, str | None] | None:
+    """(name, receiver) for a function handed over by reference: f, obj.f, this.f."""
+    if node is None:
+        return None
+    if node.type == "identifier":
+        return text(node), None
+    if node.type == "member_expression":
+        obj, prop = node.child_by_field_name("object"), node.child_by_field_name("property")
+        if obj is not None and prop is not None and obj.type in ("identifier", "this", "member_expression"):
+            return text(prop), text(obj)
+    return None
+
+
 def _is_default(node: ts.Node) -> bool:
     return any(c.type == "default" for c in node.children)
 
@@ -98,6 +145,8 @@ def extract_ecmascript(path: str, lang: str, source: bytes) -> FileFacts:
                                          and v.type in FUNC_VALUES):
             name = text(node.child_by_field_name("name") or node.child_by_field_name("property"))
             did = add_def(name, cls, node, "")
+            if cls is None and node.parent is not None and node.parent.type == "object" and _in_call_args(node.parent):
+                facts.calls.append(CallSite(caller, did, None, "defref", line))  # handed to a framework
             in_def(node, did, f"{cls}.{name}." if cls else f"{name}.")
             return
         if t == "variable_declarator":
@@ -121,6 +170,8 @@ def extract_ecmascript(path: str, lang: str, source: bytes) -> FileFacts:
                     return
         if t == "export_statement" and node.child_by_field_name("source") is not None:
             mod = _strip_quotes(text(node.child_by_field_name("source")))
+            if not any(c.type == "type" for c in node.children):
+                facts.calls.append(CallSite(caller, mod, None, "load", line))
             clause = next((c for c in node.named_children if c.type == "export_clause"), None)
             if clause is None:  # export * from "x"
                 facts.imports.append(Import(path, f"*{mod}", mod, "*"))
@@ -161,7 +212,7 @@ def extract_ecmascript(path: str, lang: str, source: bytes) -> FileFacts:
             if fn is not None and fn.type == "import":  # import("./x"): loads and runs that module
                 arg = _first_arg(node)
                 if arg is not None and arg.type == "string":
-                    facts.calls.append(CallSite(caller, _strip_quotes(text(arg)), None, "import", line))
+                    facts.calls.append(CallSite(caller, _strip_quotes(text(arg)), _then_export(node), "import", line))
             elif fn is not None and fn.type == "identifier":
                 facts.calls.append(CallSite(caller, text(fn), None, "plain", line))
             elif fn is not None and fn.type == "member_expression":
@@ -170,7 +221,16 @@ def extract_ecmascript(path: str, lang: str, source: bytes) -> FileFacts:
                     facts.calls.append(CallSite(caller, prop, None, "self", line))
                 else:
                     facts.calls.append(CallSite(caller, prop, text(obj), "member", line))
-        elif t == "new_expression":
+        callee = node.child_by_field_name("function") if t == "call_expression" else None
+        if t == "new_expression" or (t == "call_expression" and (callee is None or callee.type != "import")):
+            args = node.child_by_field_name("arguments")
+            for a in (args.named_children if args is not None else []):
+                if (ref := _ref(a)) is not None:  # app.get("/x", handler), useEffect(load)
+                    facts.calls.append(CallSite(caller, ref[0], ref[1], "callback", line))
+        if t == "jsx_expression" and node.parent is not None and node.parent.type == "jsx_attribute" \
+                and node.named_children and (ref := _ref(node.named_children[0])) is not None:
+            facts.calls.append(CallSite(caller, ref[0], ref[1], "callback", line))  # onClick={save}
+        if t == "new_expression":
             ctor = node.child_by_field_name("constructor")
             if ctor is not None and ctor.type == "identifier":
                 facts.calls.append(CallSite(caller, text(ctor), None, "plain", line))
@@ -184,6 +244,8 @@ def extract_ecmascript(path: str, lang: str, source: bytes) -> FileFacts:
                 facts.calls.append(CallSite(caller, prop, obj, "member", line))
         elif t == "import_statement":
             mod = _strip_quotes(text(node.child_by_field_name("source")))
+            if not any(c.type == "type" for c in node.children):  # import type {...} runs nothing
+                facts.calls.append(CallSite(caller, mod, None, "load", line))
             for clause in (c for c in node.named_children if c.type == "import_clause"):
                 for part in clause.named_children:
                     if part.type == "identifier":

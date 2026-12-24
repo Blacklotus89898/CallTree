@@ -151,6 +151,13 @@ def extract_go(path: str, lang: str, source: bytes) -> FileFacts:
             elif fn is not None and fn.type == "selector_expression":
                 facts.calls.append(CallSite(caller, text(fn.child_by_field_name("field")),
                                             text(fn.child_by_field_name("operand")), "member", line))
+            args = node.child_by_field_name("arguments")
+            for a in (args.named_children if args is not None else []):
+                if a.type == "identifier":  # http.HandleFunc("/", index)
+                    facts.calls.append(CallSite(caller, text(a), None, "callback", line))
+                elif a.type == "selector_expression":  # mux.HandleFunc("/x", s.handleX)
+                    facts.calls.append(CallSite(caller, text(a.child_by_field_name("field")),
+                                                text(a.child_by_field_name("operand")), "callback", line))
         for ch in node.named_children:
             walk(ch, caller)
 
