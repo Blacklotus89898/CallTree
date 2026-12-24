@@ -4,8 +4,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
-CallKind = Literal["plain", "self", "member"]
-EdgeKind = Literal["resolved", "guessed", "ambiguous", "unresolved", "external"]
+# plain f(), self this.f(), member obj.f(); import import("x") (receiver = export name, if known);
+# load: a static import, which runs that module's top-level code; callback: a function handed over
+# by reference (f, obj.f, this.f) for something else to call; defref: name is the id of a function
+# defined right where it is handed over (object method in call args, decorated function).
+CallKind = Literal["plain", "self", "member", "import", "load", "callback", "defref"]
+EdgeKind = Literal["resolved", "callback", "guessed", "ambiguous", "unresolved", "external"]
 MODULE = "<module>"
 
 

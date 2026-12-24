@@ -11,7 +11,7 @@ from typing import Literal
 from .model import MODULE, Graph
 from .walk import SubGraph
 
-ARROWS = {"resolved": "-->", "guessed": "-.->|?|", "ambiguous": "-.->|??|", "unresolved": "-.->", "external": "-.->"}
+ARROWS = {"resolved": "-->", "callback": "-.->|registers|", "guessed": "-.->|?|", "ambiguous": "-.->|??|", "unresolved": "-.->", "external": "-.->"}
 
 
 def _esc(s: str) -> str:
