@@ -72,7 +72,7 @@ Also understood: functions nested inside a function or component (`const onClick
 
 ## GitHub Action
 
-Regenerates the diagrams on every push to `main` and commits them to `docs/calltree/` when they change. The bot's commit carries `[skip ci]` and, being made with `GITHUB_TOKEN`, never triggers workflows. On pull requests it only shows the diagrams on the run's summary page.
+Regenerates the diagrams on every push to `main` and commits them to `docs/calltree/` when they change. The bot's commit carries `[skip ci]` and, being made with `GITHUB_TOKEN`, never triggers workflows. On pull requests it only shows the diagrams on the run's summary page. Set `kb: "true"` under `with:` to also commit the [`--kb` pages](#pages-for-a-knowledge-base---kb), named after the repo.
 
 ```yaml
 # .github/workflows/calltree.yml
