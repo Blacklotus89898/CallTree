@@ -85,13 +85,22 @@ def _clean_previous(out: Path) -> None:
         if p.is_symlink() or not p.is_file() or not p.resolve().is_relative_to(root):
             continue
         p.unlink()
-    kb = out / "kb"
-    if kb.is_dir() and not kb.is_symlink():
-        for d in sorted((d for d in kb.rglob("*") if d.is_dir()), key=lambda d: len(d.parts), reverse=True):
-            if not any(d.iterdir()):
-                d.rmdir()
-        if not any(kb.iterdir()):
-            kb.rmdir()
+    _prune_empty(out / "kb")
+
+
+def _is_link(p: Path) -> bool:
+    return p.is_symlink() or (hasattr(p, "is_junction") and p.is_junction())
+
+
+def _prune_empty(d: Path) -> None:
+    """Remove empty folders under d, bottom-up, never entering a symlink or junction."""
+    if _is_link(d) or not d.is_dir():
+        return
+    for child in d.iterdir():
+        if child.is_dir() and not _is_link(child):
+            _prune_empty(child)
+    if not any(d.iterdir()):
+        d.rmdir()
 
 
 def write_outputs(subs: list[SubGraph], graph: Graph, out: Path, group: Literal["file", "dir"],

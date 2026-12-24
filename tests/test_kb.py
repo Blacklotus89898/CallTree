@@ -130,3 +130,24 @@ def test_kb_tests_line(tmp_path):
     write_kb(Graph({a.id: a, t.id: t}, [Edge(t.id, a.id, "resolved")], {}), tmp_path, "Demo", [])
     page = _read(tmp_path / "kb" / "a.py.md")
     assert "- Tests: `test_f` (tests/test_a.py:3)" in page and "Called by" not in page
+
+
+def test_manifest_cleanup_never_follows_a_symlinked_dir(tmp_path):
+    import os
+
+    import pytest
+
+    out, outside = tmp_path / "o", tmp_path / "outside"
+    (outside / "empty").mkdir(parents=True)
+    (out / "kb").mkdir(parents=True)
+    try:
+        os.symlink(outside, out / "kb" / "link", target_is_directory=True)
+    except OSError:
+        try:  # Windows without symlink rights: a directory junction is the same risk
+            import _winapi
+            _winapi.CreateJunction(str(outside), str(out / "kb" / "link"))
+        except (ImportError, OSError):
+            pytest.skip("cannot create symlinks or junctions here")
+    _manifest(out, "kb/link/x.md")
+    _clean_previous(out)
+    assert (outside / "empty").is_dir()
