@@ -71,15 +71,35 @@ def _anchor(heading: str) -> str:
     return re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-")
 
 
+def _clean_previous(out: Path) -> None:
+    """Delete the files the last run listed in the manifest, never anything outside out."""
+    out = Path(out)
+    manifest = out / MANIFEST
+    if not manifest.is_file():
+        return
+    root = out.resolve()
+    for name in manifest.read_text(encoding="utf-8").splitlines():
+        if not name.strip():
+            continue
+        p = out / name
+        if p.is_symlink() or not p.is_file() or not p.resolve().is_relative_to(root):
+            continue
+        p.unlink()
+    kb = out / "kb"
+    if kb.is_dir() and not kb.is_symlink():
+        for d in sorted((d for d in kb.rglob("*") if d.is_dir()), key=lambda d: len(d.parts), reverse=True):
+            if not any(d.iterdir()):
+                d.rmdir()
+        if not any(kb.iterdir()):
+            kb.rmdir()
+
+
 def write_outputs(subs: list[SubGraph], graph: Graph, out: Path, group: Literal["file", "dir"],
                   as_json: bool) -> list[Path]:
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     manifest = out / MANIFEST
-    if manifest.is_file():  # remove only files an earlier run wrote
-        for name in manifest.read_text(encoding="utf-8").splitlines():
-            if name and "/" not in name and "\\" not in name and (out / name).is_file():
-                (out / name).unlink()
+    _clean_previous(out)
     written = []
     used: set[str] = set()
     md = ["# Call tree", "", "Edges: solid = resolved, `?` = guessed by name, `??` = ambiguous, grey = unresolved or library.", ""]
@@ -106,5 +126,5 @@ def write_outputs(subs: list[SubGraph], graph: Graph, out: Path, group: Literal[
         p.write_text(json.dumps({"defs": [asdict(d) for d in graph.defs.values()],
                                  "edges": [asdict(e) for e in graph.edges]}, indent=1), encoding="utf-8")
         written.append(p)
-    manifest.write_text("\n".join(w.name for w in written) + "\n", encoding="utf-8")
+    manifest.write_text("\n".join(w.relative_to(out).as_posix() for w in written) + "\n", encoding="utf-8")
     return written
