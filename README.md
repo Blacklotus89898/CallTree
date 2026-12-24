@@ -16,10 +16,23 @@ Output: one `<entry>.mmd` per entry point and `CALLTREE.md`: an index table of e
 ```
 calltree <repo> [--entry FILE:FUNC]... [--depth 6] [--max-nodes 80]
                 [--lang py,ts,js,go] [--show-external] [--group file|dir]
-                [--out calltree-out] [--json]
+                [--out calltree-out] [--json] [--kb] [--repo-name NAME]
 ```
 
 `--entry` replaces auto-detection (`FILE` alone = that file's module-level code).
+
+## Pages for a knowledge base (`--kb`)
+
+`--kb` also writes `kb/`: one markdown page per source file, plus `kb/INDEX.md`. Each function gets a `##` section that says where it is, who calls it, what it calls, and which libraries it uses. That way a knowledge-base search (for example [DaVinci](https://github.com/Blacklotus89898/DaVinci)) can answer "who calls X?" for this repo. `--repo-name` sets the repo name shown in every section (default: the folder name).
+
+```markdown
+## Engine.start
+Demo · `svc/core.py:10` · python
+- Called by: `Engine.step` (svc/core.py:14), `run`? (main.py:5)
+- Calls: `Base.boot`, `Engine.step`
+```
+
+The marks match the diagrams: `?` = guessed by name, `??` = ambiguous. Unresolved calls are left out, and callers in test files go on a separate `Tests:` line. Lists stop after 50 names. Pages hold no dates or commit IDs, so a re-run only changes the pages whose calls changed.
 
 ## Entry points found automatically
 
@@ -43,7 +56,7 @@ Each function appears once; recursion and cycles are edges back.
 
 ## Limits
 
-Resolution is by name and imports. Go also uses declared types: `s.store.Get()` follows the receiver's struct field types, and parameters and `x := &T{}` / `var x T` locals are typed too, so library-typed values (`db *gorm.DB`) give library edges instead of guesses. Interface-typed values are still guessed, since any implementation may run. Other calls on objects whose type is unknown are guessed by method name, so a library object's `db.Delete()` can match a repo method called `Delete` (shown as `?`, not as certain). Call chains (`a.b().c()`) are not guessed. Calls to names not defined or imported in the repo (builtins, globals) are dropped.
+Resolution is by name and imports. Go also uses declared types: `s.store.Get()` follows the receiver's struct field types, and parameters and `x := &T{}` / `var x T` locals are typed too, so library-typed values (`db *gorm.DB`) give library edges instead of guesses. Interface-typed values, and names declared more than once with different types, are still guessed. Other calls on objects whose type is unknown are guessed by method name, so a library object's `db.Delete()` can match a repo method called `Delete` (shown as `?`, not as certain). Call chains (`a.b().c()`) are not guessed. Calls to names not defined or imported in the repo (builtins, globals) are dropped.
 
 Also understood: functions nested inside a function or component (`const onClick = () => …`), React `memo` / `forwardRef` wrappers, and `dynamic(() => import("./X"))` / `lazy(...)` components.
 
@@ -59,7 +72,7 @@ Also understood: functions nested inside a function or component (`const onClick
 
 ## GitHub Action
 
-Regenerates the diagrams on every push to `main` and commits them to `docs/calltree/` when they change. The bot's commit carries `[skip ci]` and, being made with `GITHUB_TOKEN`, never triggers workflows. On pull requests it only shows the diagrams on the run's summary page.
+Regenerates the diagrams on every push to `main` and commits them to `docs/calltree/` when they change. The bot's commit carries `[skip ci]` and, being made with `GITHUB_TOKEN`, never triggers workflows. On pull requests it only shows the diagrams on the run's summary page. Set `kb: "true"` under `with:` to also commit the [`--kb` pages](#pages-for-a-knowledge-base---kb), named after the repo.
 
 ```yaml
 # .github/workflows/calltree.yml
