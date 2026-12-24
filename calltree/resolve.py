@@ -436,9 +436,10 @@ def build_graph(facts: list[FileFacts], repo: Path) -> Graph:
                 key = (e.src, e.dst)
                 if key not in best or RANK[e.kind] < RANK[best[key].kind]:
                     best[key] = e
-    # Importing a module runs its top-level code. Link to it only when that code does something:
-    # it calls anything, or imports a module that does.
-    runs = {e.src for e in best.values()}
+    # Importing a module runs its top-level code. Link to it only when that code reaches repo code:
+    # it calls or registers a repo function, or imports a module that does. (Library-only setup
+    # such as `const styles = cva(...)` is left out: it would link every importer to it.)
+    runs = {e.src for e in best.values() if e.kind != "external"}
     grew = True
     while grew:
         grew = False

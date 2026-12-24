@@ -46,6 +46,7 @@ The marks match the diagrams: `?` = guessed by name, `??` = ambiguous. Unresolve
 | Edge | Meaning |
 |------|---------|
 | `-->` | resolved through scope, imports, `self`/`this`, base classes, Go packages and Go types |
+| `-.->\|registers\|` | a function handed over for something else to call: methods in an object passed to a call (`register(env) {…}`), functions passed by name (`app.get("/", handler)`, `onClick={save}`, Go `mux.HandleFunc("/x", s.handleX)`), Python route decorators (`@app.get`) |
 | `-.->` `?` | guessed: `obj.f()` with unknown `obj`, only one method named `f` in the repo (same language; app code never matches test files) |
 | `-.->` `??` | ambiguous: 2–3 methods named `f`, an edge to each |
 | grey `? f` | unresolved: more than 3 candidates |
@@ -55,6 +56,8 @@ The marks match the diagrams: `?` = guessed by name, `??` = ambiguous. Unresolve
 Each function appears once; recursion and cycles are edges back.
 
 ## Limits
+
+Importing a repo file runs its top-level code, so a module links to the files it imports when their top level calls or registers repo code (or imports a file that does). `import("./X").then(m => m.Name)` and `<m.Name />` link to `Name` itself. Registration links are kept only when they resolve to a repo function; nothing is guessed.
 
 Resolution is by name and imports. Go also uses declared types: `s.store.Get()` follows the receiver's struct field types, and parameters and `x := &T{}` / `var x T` locals are typed too, so library-typed values (`db *gorm.DB`) give library edges instead of guesses. Interface-typed values, and names declared more than once with different types, are still guessed. Other calls on objects whose type is unknown are guessed by method name, so a library object's `db.Delete()` can match a repo method called `Delete` (shown as `?`, not as certain). Call chains (`a.b().c()`) are not guessed. Calls to names not defined or imported in the repo (builtins, globals) are dropped.
 

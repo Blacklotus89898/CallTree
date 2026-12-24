@@ -119,3 +119,12 @@ def test_python_import_runs_module_with_top_level_calls(tmp_path):
     assert e[("main.py::<module>", "routes.py::<module>")] == "resolved"
     assert e[("routes.py::<module>", "routes.py::x")] == "callback"
     assert ("main.py::<module>", "helpers.py::<module>") not in e
+
+
+def test_module_whose_top_level_only_calls_libraries_is_not_linked(tmp_path):
+    e = edges(write(tmp_path, {
+        "page.tsx": "import { Nav } from './Nav';\nexport default function Page() { return <Nav />; }\n",
+        "Nav.tsx": "import { cva } from 'cva';\nconst styles = cva('x');\nexport function Nav() { return null; }\n",
+    }))
+    assert ("page.tsx::<module>", "Nav.tsx::<module>") not in e
+    assert e[("page.tsx::Page", "Nav.tsx::Nav")] == "resolved"
