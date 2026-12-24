@@ -1,6 +1,6 @@
 # Code maps in DaVinci: design
 
-2026-12-23. Status: draft for the owner's approval.
+2026-12-23. Status: approved by the owner (2026-12-23).
 
 ## Intent
 
@@ -105,7 +105,8 @@ already work, and it helps the agents that will make the bigger Warden changes.
   already adds everything under `out`.
 - Release `v1.3.0` and move the `v1` tag. README: one paragraph and an example page.
 - Turn it on, with a small PR in each repo, where the Action already commits: **Warden** (SHA
-  bump), **DaVinci**, **MTL-Events**, **Petal**.
+  bump), **DaVinci**, **MTL-Events**, **Petal**. **Grove** has no Action yet; it gets the
+  workflow with `kb: true` (owner's choice).
   - Homelab runs summary-only and has little Go/Python/TS code, so it is not included.
   - Martlet waits for its open #236 and the owner's merge.
 
@@ -148,7 +149,7 @@ the code maps for all four repos.
 
 1. CallTree: `--kb`, the manifest change, tests (Go, Python and TS fixtures), README.
 2. CallTree: the Action's `kb` input, then release `v1.3.0` and move `v1`.
-3. Turn on `kb: true` in Warden, DaVinci, MTL-Events and Petal.
+3. Turn on `kb: true` in Warden, DaVinci, MTL-Events and Petal, and add the workflow to Grove.
 4. DaVinci: the `code-maps` scripts, the `kb-sync` hook and README. Then measure search quality.
 5. DaVinci: the `map-repo` skill and the setup-script copy.
 
