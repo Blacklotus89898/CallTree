@@ -22,6 +22,9 @@ NO_GUESS = {
     "es": {"toString", "valueOf", "toJSON", "then", "catch", "finally"},
     "python": {"close", "read", "write", "__enter__", "__exit__", "__str__", "__repr__"},
 }
+GO_BUILTIN_TYPES = {"string", "bool", "byte", "rune", "error", "any", "int", "int8", "int16", "int32", "int64",
+                    "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "float32", "float64",
+                    "complex64", "complex128"}
 FAMILY = {"python": "python", "go": "go", "typescript": "es", "tsx": "es", "javascript": "es"}
 
 
@@ -288,6 +291,10 @@ class Resolver:
         m_head = re.match(r"[\w$]+", receiver)
         head = m_head.group(0) if m_head else ""
         chained = "(" in receiver or "[" in receiver
+        if lang == "go" and not chained and head in self.files[file].var_types.get(src, {}):
+            typed = self.go_typed_call(file, src, receiver, call.name)
+            if typed is not None:
+                return typed
         imp = self.imports[file].get(head)
         if imp is not None and imp.name is not None and lang == "python":
             sep = "" if imp.module.endswith(".") else "."
@@ -335,6 +342,50 @@ class Resolver:
         if chained:
             return []  # a.b().c(): no type for the chain, guessing by name is mostly wrong
         return self.by_name_edges(src, call.name)
+
+    # ---------- Go types ----------
+    def _go_type(self, ctx: str, typ: str) -> tuple:
+        """("repo", package files, Name) | ("external", package) | ("builtin",) for a type seen from ctx."""
+        if "." in typ:
+            alias, name = typ.split(".", 1)
+            imp = self.imports[ctx].get(alias)
+            if imp is None:
+                return ("unknown",)
+            files = self.module_files(ctx, imp.module)
+            return ("repo", files, name) if files else ("external", _external_package(imp.module, "go"))
+        if typ in GO_BUILTIN_TYPES or typ == "[]":
+            return ("builtin",)
+        return ("repo", self._same_package(ctx), typ)
+
+    def go_typed_call(self, file: str, src: str, receiver: str, method: str) -> list[Edge] | None:
+        """Edges for recv.a.b.method() when the types along the way are known, else None (fall back)."""
+        parts = receiver.split(".")
+        ctx, typ = file, self.files[file].var_types[src][parts[0]]
+        if typ == "?":
+            return None  # declared more than once with different types: fall back
+        for seg in parts[1:]:  # walk struct fields
+            t = self._go_type(ctx, typ)
+            if t[0] == "external":
+                return [Edge(src, f"ext::{t[1]}", "external")]
+            if t[0] == "builtin":
+                return []
+            if t[0] != "repo":
+                return None
+            owner = next((f for f in t[1] if t[2] in self.files[f].field_types), None)
+            if owner is None or seg not in self.files[owner].field_types[t[2]]:
+                return None
+            ctx, typ = owner, self.files[owner].field_types[t[2]][seg]
+        t = self._go_type(ctx, typ)
+        if t[0] == "external":
+            return [Edge(src, f"ext::{t[1]}", "external")]
+        if t[0] == "builtin":
+            return []
+        if t[0] != "repo" or not t[1]:
+            return None
+        if any(t[2] in self.files[f].interfaces for f in t[1]):
+            return None  # interface: any implementation may run, so guess by name
+        m = self.find_method(t[1][0], t[2], method)
+        return [Edge(src, m.id, "resolved")] if m is not None else None
 
     def by_name_edges(self, src: str, name: str) -> list[Edge]:
         fam = FAMILY.get(self.files[src.split("::", 1)[0]].lang) if src.split("::", 1)[0] in self.files else None

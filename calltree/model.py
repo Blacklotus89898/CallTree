@@ -48,7 +48,10 @@ class FileFacts:
     package: str | None = None  # Go package name
     errors: bool = False  # tree-sitter reported syntax errors or bytes were not UTF-8
     receivers: dict[str, str] = field(default_factory=dict)  # Go method def id -> receiver var
-    default_export: str | None = None  # TS/JS: name of the def exported as default ("default" if anonymous)
+    default_export: str | None = None
+    field_types: dict[str, dict[str, str]] = field(default_factory=dict)  # Go: struct -> field -> type
+    interfaces: set[str] = field(default_factory=set)  # Go: interface type names
+    var_types: dict[str, dict[str, str]] = field(default_factory=dict)  # Go: def id -> variable -> type  # TS/JS: name of the def exported as default ("default" if anonymous)
 
 
 @dataclass(frozen=True)

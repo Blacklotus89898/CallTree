@@ -45,7 +45,7 @@ The marks match the diagrams: `?` = guessed by name, `??` = ambiguous. Unresolve
 
 | Edge | Meaning |
 |------|---------|
-| `-->` | resolved through scope, imports, `self`/`this`, base classes, Go packages |
+| `-->` | resolved through scope, imports, `self`/`this`, base classes, Go packages and Go types |
 | `-.->` `?` | guessed: `obj.f()` with unknown `obj`, only one method named `f` in the repo (same language; app code never matches test files) |
 | `-.->` `??` | ambiguous: 2–3 methods named `f`, an edge to each |
 | grey `? f` | unresolved: more than 3 candidates |
@@ -56,7 +56,7 @@ Each function appears once; recursion and cycles are edges back.
 
 ## Limits
 
-Resolution is by name and imports, not types. Calls on objects whose type is unknown are guessed by method name, so a library object's `db.Delete()` can match a repo method called `Delete` (shown as `?`, not as certain). Call chains (`a.b().c()`) are not guessed. Calls to names not defined or imported in the repo (builtins, globals) are dropped.
+Resolution is by name and imports. Go also uses declared types: `s.store.Get()` follows the receiver's struct field types, and parameters and `x := &T{}` / `var x T` locals are typed too, so library-typed values (`db *gorm.DB`) give library edges instead of guesses. Interface-typed values, and names declared more than once with different types, are still guessed. Other calls on objects whose type is unknown are guessed by method name, so a library object's `db.Delete()` can match a repo method called `Delete` (shown as `?`, not as certain). Call chains (`a.b().c()`) are not guessed. Calls to names not defined or imported in the repo (builtins, globals) are dropped.
 
 Also understood: functions nested inside a function or component (`const onClick = () => …`), React `memo` / `forwardRef` wrappers, and `dynamic(() => import("./X"))` / `lazy(...)` components.
 
