@@ -23,13 +23,23 @@ def _ref(node: ts.Node | None) -> tuple[str, str | None] | None:
     return None
 
 
+# Standard-library modules whose decorators only wrap a function (@functools.cache,
+# @contextlib.contextmanager, @typing.overload); nothing registers it for later.
+WRAPPING_MODULES = {"functools", "contextlib", "typing", "typing_extensions", "abc", "dataclasses",
+                    "asyncio", "enum", "warnings", "unittest", "mock"}
+
+
 def _registers(decorator: ts.Node) -> bool:
-    """@app.get("/"), @router.post(...), @celery.task: a framework registers the function.
-    Plain decorators (@staticmethod, @cache, @wraps(f)) only wrap it."""
+    """@app.get("/"), @router.post(...), @atexit.register: something registers the function.
+    Plain decorators (@staticmethod, @cache, @functools.wraps(f), @x.setter) only wrap it."""
     expr = next(iter(decorator.named_children), None)
     if expr is not None and expr.type == "call":
         expr = expr.child_by_field_name("function")
-    return expr is not None and expr.type == "attribute"
+    if expr is None or expr.type != "attribute":
+        return False
+    root = text(expr).split(".")[0]
+    return root not in WRAPPING_MODULES and text(expr.child_by_field_name("attribute")) not in \
+        ("setter", "getter", "deleter")
 
 
 def extract_python(path: str, lang: str, source: bytes) -> FileFacts:
@@ -94,6 +104,10 @@ def extract_python(path: str, lang: str, source: bytes) -> FileFacts:
             mod = text(node.child_by_field_name("module_name"))
             facts.calls.append(CallSite(caller, mod, None, "load", node.start_point[0] + 1))
             for ch in node.children_by_field_name("name"):
+                # `from pkg import routes` may name a submodule: importing it runs that file too
+                sub = text(ch.child_by_field_name("name")) if ch.type == "aliased_import" else text(ch)
+                facts.calls.append(CallSite(caller, mod + sub if mod.endswith(".") else f"{mod}.{sub}",
+                                            None, "load", node.start_point[0] + 1))
                 if ch.type == "aliased_import":
                     facts.imports.append(Import(path, text(ch.child_by_field_name("alias")), mod,
                                                 text(ch.child_by_field_name("name"))))

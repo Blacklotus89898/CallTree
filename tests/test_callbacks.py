@@ -128,3 +128,28 @@ def test_module_whose_top_level_only_calls_libraries_is_not_linked(tmp_path):
     }))
     assert ("page.tsx::<module>", "Nav.tsx::<module>") not in e
     assert e[("page.tsx::Page", "Nav.tsx::Nav")] == "resolved"
+
+
+def test_python_stdlib_wrapping_decorators_are_not_registration(tmp_path):
+    e = edges(write(tmp_path, {"m.py": (
+        "import functools, contextlib, atexit\n"
+        "@functools.cache\ndef a():\n    pass\n"
+        "@functools.lru_cache()\ndef b():\n    pass\n"
+        "@contextlib.contextmanager\ndef c():\n    yield\n"
+        "@atexit.register\ndef d():\n    pass\n")}))
+    assert ("m.py::<module>", "m.py::a") not in e
+    assert ("m.py::<module>", "m.py::b") not in e
+    assert ("m.py::<module>", "m.py::c") not in e
+    assert e[("m.py::<module>", "m.py::d")] == "callback"  # atexit really registers it
+
+
+def test_python_from_package_import_submodule_loads_the_submodule(tmp_path):
+    e = edges(write(tmp_path, {
+        "main.py": "from app import routes\nfrom app.sub import other\nif __name__ == '__main__':\n    pass\n",
+        "app/__init__.py": "",
+        "app/routes.py": "from fastapi import APIRouter\nrouter = APIRouter()\n@router.get('/x')\ndef x():\n    pass\n",
+        "app/sub/__init__.py": "from . import other\n",
+        "app/sub/other.py": "def helper():\n    pass\nhelper()\n",
+    }))
+    assert e[("main.py::<module>", "app/routes.py::<module>")] == "resolved"
+    assert e[("app/sub/__init__.py::<module>", "app/sub/other.py::<module>")] == "resolved"
