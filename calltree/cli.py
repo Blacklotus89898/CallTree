@@ -27,6 +27,8 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--group", choices=["file", "dir"], default="file")
     p.add_argument("--out", type=Path, default=Path("calltree-out"))
     p.add_argument("--json", action="store_true", help="also write graph.json")
+    p.add_argument("--kb", action="store_true", help="also write kb/: one markdown page per source file")
+    p.add_argument("--repo-name", default=None, help="repo name on --kb pages (default: the folder name)")
     return p
 
 
@@ -54,7 +56,8 @@ def main(argv: list[str] | None = None) -> int:
         print("calltree: none of the --entry points were found", file=sys.stderr)
         return 1
     subs = [walk(graph, e, args.depth, args.max_nodes, args.show_external) for e in entries]
-    paths = write_outputs(subs, graph, args.out, args.group, args.json)
+    kb_repo = (args.repo_name or repo.resolve().name) if args.kb else None
+    paths = write_outputs(subs, graph, args.out, args.group, args.json, kb_repo)
 
     kinds = Counter(e.kind for e in graph.edges)
     print(f"files parsed: {len(facts)}")
@@ -66,7 +69,7 @@ def main(argv: list[str] | None = None) -> int:
     for sub in subs:
         cut = sum(sub.truncated.values())
         print(f"  {sub.entry}: {len(sub.nodes)} functions" + (f", {cut} cut off" if cut else ""))
-    print(f"output: {paths[-1].parent if paths else args.out}")
+    print(f"output: {args.out}")
     return 0
 
 

@@ -95,7 +95,7 @@ def _clean_previous(out: Path) -> None:
 
 
 def write_outputs(subs: list[SubGraph], graph: Graph, out: Path, group: Literal["file", "dir"],
-                  as_json: bool) -> list[Path]:
+                  as_json: bool, kb_repo: str | None = None) -> list[Path]:
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     manifest = out / MANIFEST
@@ -126,5 +126,8 @@ def write_outputs(subs: list[SubGraph], graph: Graph, out: Path, group: Literal[
         p.write_text(json.dumps({"defs": [asdict(d) for d in graph.defs.values()],
                                  "edges": [asdict(e) for e in graph.edges]}, indent=1), encoding="utf-8")
         written.append(p)
+    if kb_repo is not None:
+        from .kb import write_kb
+        written += write_kb(graph, out, kb_repo, [s.entry for s in subs])
     manifest.write_text("\n".join(w.relative_to(out).as_posix() for w in written) + "\n", encoding="utf-8")
     return written
