@@ -11,6 +11,9 @@ inputs:
   args:
     description: Extra calltree flags, e.g. "--depth 8 --entry src/main.py:main"
     default: ""
+  kb:
+    description: Also write kb/ pages for a knowledge base, named after the repo ("true"/"false")
+    default: "false"
   commit:
     description: Commit changed diagrams back to the branch ("true"/"false")
     default: "false"
@@ -27,9 +30,12 @@ runs:
         IN_PATH: ${{ inputs.path }}
         IN_OUT: ${{ inputs.out }}
         IN_ARGS: ${{ inputs.args }}
+        IN_KB: ${{ inputs.kb }}
       run: |
+        kb=()
+        if [ "$IN_KB" = "true" ]; then kb=(--kb --repo-name "${GITHUB_REPOSITORY##*/}"); fi
         # shellcheck disable=SC2086  # IN_ARGS is a list of flags
-        uv run -q --frozen --project "$GITHUB_ACTION_PATH" calltree "$IN_PATH" --out "$IN_OUT" $IN_ARGS
+        uv run -q --frozen --project "$GITHUB_ACTION_PATH" calltree "$IN_PATH" --out "$IN_OUT" $IN_ARGS "${kb[@]}"
     - name: Job summary
       if: inputs.summary == 'true'
       shell: bash
